@@ -43,22 +43,62 @@ jobs:
           cp ../.config .config
           make defconfig
       - name: Build
+name: Build OpenWrt 25.12.6 x86_64
+on:
+  workflow_dispatch:      # 只有手动触发，push 不自动跑
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Maximize build space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android \
+                     /opt/ghc /opt/hostedtoolcache/CodeQL \
+                     /usr/local/sqlpackage
+          df -h
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang flex bison g++ gawk \
+            gcc-multilib g++-multilib gettext libncurses-dev zlib1g-dev \
+            python3 distro-info xz-utils file unzip time curl wget quilt \
+            libssl-dev rsync zstd swig cmake qemu-utils
+      - name: Checkout this repo (config + seed.sh)
+        uses: actions/checkout@v4
+      - name: Clone OpenWrt v25.12.6
+        run: |
+          git clone --depth 1 -b v25.12.6 https://git.openwrt.org/openwrt/openwrt.git
+          cd openwrt && ./scripts/feeds update -a && ./scripts/feeds install -a
+      - name: Cache downloads & staging
+        uses: actions/cache@v4
+        with:
+          path: |
+            openwrt/dl
+            openwrt/staging_dir
+            openwrt/build_dir/target
+          key: openwrt-${{ runner.os }}-${{ hashFiles('.config', 'seed.sh') }}
+          restore-keys: |
+            openwrt-${{ runner.os }}-
+      - name: Add third-party packages
+        run: bash seed.sh
+      - name: Apply config
+        run: |
+          cd openwrt
+          cp ../.config .config
+          make defconfig
+      - name: Build
         run: |
           cd openwrt
           make -j$(nproc) V=s
-      - name: Collect artifacts
+      - name: Collect img only
         run: |
-          cd openwrt/bin/targets/x86/64
-          mkdir -p ../../release
-          # 固件：img（含 .img.gz）、iso、elf、校验文件
-          find . -maxdepth 2 -type f \
-            \( -name "*.img" -o -name "*.img.gz" -o -name "*.iso" \
-               -o -name "*.elf" -o -name "sha256sums" -o -name "*.manifest" \) \
-            -exec cp {} ../../release/ \;
-          # imagebuilder（在子目录里）
-          find . -name "openwrt-imagebuilder-*.tar.*" \
-            -exec cp {} ../../release/ \;
-          ls -la ../../release/
+          cd openwrt
+          mkdir -p release
+          find bin/targets/x86/64 -type f \
+            \( -name "*.img" -o -name "*.img.gz" \) \
+            -exec cp {} release/ \;
+          ls -la release/
       - name: Convert to VHDX
         run: |
           cd openwrt/release
@@ -66,20 +106,12 @@ jobs:
             [ -e "$f" ] || continue
             gunzip -c "$f" > "${f%.gz}"
             qemu-img convert -f raw -O vhdx "${f%.gz}" "${f%.gz}.vhdx"
-            rm "${f%.gz}"
           done
-          ls -la *.vhdx
-      - name: Upload firmware
+          ls -la release 2>/dev/null; ls -la *.img* *.vhdx
+      - name: Upload img
         uses: actions/upload-artifact@v4
         with:
-          name: openwrt-25.12.6-x86_64
-          path: openwrt/release/
-          if-no-files-found: warn
-          retention-days: 14
-      - name: Upload imagebuilder
-        uses: actions/upload-artifact@v4
-        with:
-          name: imagebuilder-25.12.6-x86_64
-          path: openwrt/release/openwrt-imagebuilder-*.tar.*
+          name: openwrt-25.12.6-x86_64-img
+          path: openwrt/release/*.img*
           if-no-files-found: warn
           retention-days: 14
