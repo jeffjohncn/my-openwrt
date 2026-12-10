@@ -46,18 +46,17 @@ jobs:
         run: |
           cd openwrt
           make -j$(nproc) V=s
-      - name: Collect img only
+      - name: Collect vmdk only
         run: |
           cd openwrt
           mkdir -p release
-          find bin/targets/x86/64 -type f \
-            \( -name "*.img" -o -name "*.img.gz" \) \
+          find bin/targets/x86/64 -type f -name "*.vmdk" \
             -exec cp {} release/ \;
           ls -la release/
-      - name: Upload img
+      - name: Upload vmdk
         uses: actions/upload-artifact@v4
         with:
-          name: openwrt-25.12.6-x86_64-img
-          path: openwrt/release/*.img*
+          name: openwrt-25.12.6-x86_64-vmdk
+          path: openwrt/release/*.vmdk
           if-no-files-found: warn
           retention-days: 14
